@@ -1,0 +1,17 @@
+# Passwords and keys
+.env
+.env.*
+!.env.example
+
+# Build files
+target/
+node_modules/
+dist/
+
+# Mac and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Private working notes for Claude
+CLAUDE.md
