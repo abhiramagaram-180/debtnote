@@ -1,6 +1,6 @@
 package com.expenseapp;
 
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -17,17 +17,21 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class ExpenseController {
 
-	// Kept in memory: the list is empty again every time the app restarts.
-	private final List<Expense> expenses = new ArrayList<>();
+	private final ExpenseStore expenses;
+
+	public ExpenseController(ExpenseStore expenses) {
+		this.expenses = expenses;
+	}
 
 	@PostMapping("/expenses")
 	public Expense addExpense(@RequestBody Expense expense) {
 		// Refuse an expense we could not split. "throw" is Python's "raise".
-		if (expense.amountPaise() <= 0 || isBlank(expense.paidBy())
+		if (expense.amountPaise() <= 0 || isBlank(expense.description()) || isBlank(expense.paidBy())
 				|| expense.splitBetween() == null || expense.splitBetween().isEmpty()
-				|| expense.splitBetween().stream().anyMatch(ExpenseController::isBlank)) {
+				|| expense.splitBetween().stream().anyMatch(ExpenseController::isBlank)
+				|| new HashSet<>(expense.splitBetween()).size() != expense.splitBetween().size()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-					"An expense needs an amount above zero, who paid, and at least one person to split between");
+					"An expense needs a description, an amount above zero, who paid, and different people to split between");
 		}
 		expenses.add(expense);
 		return expense;
@@ -35,12 +39,12 @@ public class ExpenseController {
 
 	@GetMapping("/expenses")
 	public List<Expense> listExpenses() {
-		return expenses;
+		return expenses.list();
 	}
 
 	@GetMapping("/balances")
 	public Map<String, Long> getBalances() {
-		return BalanceCalculator.calculate(expenses);
+		return BalanceCalculator.calculate(expenses.list());
 	}
 
 	private static boolean isBlank(String text) {
