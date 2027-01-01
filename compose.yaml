@@ -1,0 +1,26 @@
+# Runs the whole app and its own database on your computer: docker compose up --build
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # This password only works inside this local setup.
+      DATABASE_URL: jdbc:postgresql://db:5432/debtnote?user=postgres&password=local-only
+    depends_on:
+      db:
+        condition: service_healthy
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: debtnote
+      POSTGRES_PASSWORD: local-only
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -U postgres -d debtnote -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+volumes:
+  data:

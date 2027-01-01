@@ -2,9 +2,13 @@
 
 Expense splitting for groups of friends. Make a group, share its invite link, add expenses, and see who owes whom.
 
-Built with Java 25, Spring Boot, PostgreSQL and React.
+Built with Java 25, Spring Boot, PostgreSQL, React and Docker.
 
-## Run it
+## Run it with Docker
+
+`docker compose up --build`, then open http://localhost:8080. This includes its own database.
+
+## Run it for development
 
 You need Java 25, Node and a PostgreSQL database.
 
