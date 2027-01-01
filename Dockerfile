@@ -20,4 +20,4 @@ WORKDIR /app
 COPY --from=app /app/target/backend-0.0.1-SNAPSHOT.jar app.jar
 USER nobody
 EXPOSE 8080
-CMD ["java", "-XX:MaxRAMPercentage=70", "-jar", "app.jar"]
+CMD ["java", "-XX:MaxRAMPercentage=50", "-jar", "app.jar"]
