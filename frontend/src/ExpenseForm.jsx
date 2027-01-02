@@ -38,13 +38,19 @@ export default function ExpenseForm({ groupId, members, username, expense, onSav
 
   return (
     <form onSubmit={submit}>
-      <label className="money">
-        How much was it?
-        <span>
-          ₹
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" autoComplete="off" required />
-        </span>
-      </label>
+      <div className="money">
+        <label>
+          How much was it?
+          <span>
+            ₹
+            <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" inputMode="decimal" autoComplete="off" required />
+          </span>
+        </label>
+        <p aria-live="polite">
+          {people === 0 && 'Pick at least one person'}
+          {people > 0 && amountPaise !== null && (amountPaise % people === 0 ? '' : 'about ') + formatPaise(Math.floor(amountPaise / people)) + ' each'}
+        </p>
+      </div>
       <label>
         What was it for?
         <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Dinner" maxLength={100} required />
@@ -64,10 +70,6 @@ export default function ExpenseForm({ groupId, members, username, expense, onSav
           </label>
         ))}
       </fieldset>
-      <p className="muted" aria-live="polite">
-        {people === 0 && 'Pick at least one person.'}
-        {people > 0 && amountPaise !== null && (amountPaise % people === 0 ? '' : 'About ') + formatPaise(Math.floor(amountPaise / people)) + ' each'}
-      </p>
       {error && <p className="error" role="alert">{error}</p>}
       <button disabled={busy || people === 0}>{expense ? 'Save changes' : 'Add expense'}</button>
     </form>

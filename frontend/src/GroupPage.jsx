@@ -46,7 +46,7 @@ export default function GroupPage({ id, tab, expenseId, username }) {
         back={tab === 'edit' ? `#${id}/expenses` : '#'}
         title={page?.group.name}
         subtitle={page?.members.join(', ')}
-        action={page && <button className="onNote" onClick={() => setInviting(true)}>Invite</button>}
+        action={page && <button className="onBlack" onClick={() => setInviting(true)}>Invite</button>}
       >
         {page && tab === 'balances' && <MyBalance paise={page.balances[username] ?? 0} />}
       </Header>
@@ -94,7 +94,7 @@ function Balances({ members, balances, username }) {
   if (others.length === 0) return <div className="empty"><h2>Only you so far</h2><p>Invite friends to start splitting.</p></div>
 
   return (
-    <ul>
+    <ul className="card">
       {others.map((name) => {
         const paise = balances[name] ?? 0
         return (
@@ -102,7 +102,7 @@ function Balances({ members, balances, username }) {
             <span>{name}</span>
             {paise === 0 && <span className="muted">settled up</span>}
             {paise > 0 && <span className="owed">gets back <strong>{formatPaise(paise)}</strong></span>}
-            {paise < 0 && <span className="owes">owes <strong>{formatPaise(-paise)}</strong></span>}
+            {paise < 0 && <span>owes <strong>{formatPaise(-paise)}</strong></span>}
           </li>
         )
       })}
@@ -130,8 +130,8 @@ function SettleUp({ groupId, payments, username, onChange }) {
 
   return (
     <>
-      <p className="muted">The fewest payments that clear every balance.</p>
-      <ul>
+      <p className="muted">The fewest payments to settle everyone.</p>
+      <ul className="card">
         {payments.map((payment) => (
           <li key={`${payment.from} ${payment.to}`} className="line">
             <span>{describe(payment)}<strong className="amount">{formatPaise(payment.amountPaise)}</strong></span>

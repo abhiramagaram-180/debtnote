@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 // A panel that slides up over the screen. Tapping outside it or pressing Escape closes it.
-export function Sheet({ title, onClose, children }) {
+export function Sheet({ title, className = '', onClose, children }) {
   const dialog = useRef(null)
 
   useEffect(() => {
@@ -10,7 +10,7 @@ export function Sheet({ title, onClose, children }) {
 
   return (
     <dialog ref={dialog} onClose={onClose} onClick={(e) => e.target === dialog.current && onClose()}>
-      <div className="sheet">
+      <div className={`sheet ${className}`}>
         <h2>{title}</h2>
         {children}
       </div>

@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/anek-latin/wdth.css'
+import '@fontsource-variable/hanken-grotesk'
 import App from './App.jsx'
 import './App.css'
 

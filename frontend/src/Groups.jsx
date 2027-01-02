@@ -38,7 +38,7 @@ export default function Groups({ username, onLogOut }) {
 
   return (
     <>
-      <Header title="Your groups" subtitle={username} action={<button className="onNote" onClick={onLogOut}>Log out</button>} />
+      <Header title="Your groups" subtitle={username} action={<button className="onBlack" onClick={onLogOut}>Log out</button>} />
       <main>
         {inviteCode && (
           <div className="note">
@@ -54,8 +54,8 @@ export default function Groups({ username, onLogOut }) {
             <p>Make one for your trip or hostel room, or open an invite link from a friend.</p>
           </div>
         )}
-        <ul>
-          {groups?.map((group) => (
+        {groups?.length > 0 && <ul className="card">
+          {groups.map((group) => (
             <li key={group.id}>
               <a className="group" href={`#${group.id}`}>
                 {group.name}
@@ -63,7 +63,7 @@ export default function Groups({ username, onLogOut }) {
               </a>
             </li>
           ))}
-        </ul>
+        </ul>}
         <button onClick={() => { setError(''); setCreating(true) }}>New group</button>
       </main>
 

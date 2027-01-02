@@ -29,7 +29,7 @@ export default function Login({ onLogin }) {
 
   return (
     <>
-      <Header title="Debtnote" subtitle="Split trip and hostel bills with friends." />
+      <Header big title="Debtnote" subtitle="Split trip and hostel bills with friends." />
       <main>
         {invited && <p className="note">You have been invited to a group. Log in or sign up to join it.</p>}
         <h2>{isNew ? 'Sign up' : 'Log in'}</h2>

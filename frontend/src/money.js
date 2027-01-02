@@ -16,6 +16,12 @@ export function formatPaise(paise) {
   return paise % 100 === 0 ? `₹${rupees}` : `₹${rupees}.${String(paise % 100).padStart(2, '0')}`
 }
 
+// What each person pays, in the same order the backend uses: leftover paise go to the first people.
+// 100 between 3 -> [34, 33, 33]
+export function shares(paise, people) {
+  return Array.from({ length: people }, (_, i) => Math.floor(paise / people) + (i < paise % people ? 1 : 0))
+}
+
 // 9950 -> "99.50", for putting a saved amount back in the form.
 export function paiseToRupees(paise) {
   return `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, '0')}`
