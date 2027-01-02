@@ -1,6 +1,7 @@
 package com.expenseapp;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -117,8 +118,7 @@ class AppTest {
 				.andExpect(jsonPath("$.payments[0].to").value("Asha"))
 				.andExpect(jsonPath("$.payments[0].amountPaise").value(5000));
 
-		// Ravi pays Asha back, saved as an expense that only Asha shares.
-		addExpense("Ravi", 5000, "Ravi", "\"Asha\"").andExpect(status().isCreated());
+		payBack("Ravi", "Ravi", "Asha", 5000).andExpect(status().isCreated());
 		app.perform(get("/api/groups/" + goa.id()).with(user("Ravi")))
 				.andExpect(jsonPath("$.payments", hasSize(0)));
 	}
@@ -133,7 +133,7 @@ class AppTest {
 
 	@Test
 	void expensesCanBeFixedAndDeleted() throws Exception {
-		addExpense("Asha", 100, "Asha", "\"Asha\", \"Ravi\"").andExpect(status().isCreated());
+		addExpense("Ravi", 100, "Ravi", "\"Asha\", \"Ravi\"").andExpect(status().isCreated());
 		String url = "/api/groups/" + goa.id() + "/expenses/" + store.expenses(goa.id()).getFirst().id();
 		String fixed = """
 				{"description": "Lunch", "amountPaise": 900, "paidBy": "Ravi", "splitBetween": ["Asha"]}
@@ -149,8 +149,8 @@ class AppTest {
 		app.perform(put(url).with(user("Ravi")).with(csrf()).contentType("application/json")
 				.content(fixed.replace("900", "0"))).andExpect(status().isBadRequest());
 
-		app.perform(delete(url).with(user("Asha")).with(csrf())).andExpect(status().isNoContent());
-		app.perform(delete(url).with(user("Asha")).with(csrf())).andExpect(status().isNotFound());
+		app.perform(delete(url).with(user("Ravi")).with(csrf())).andExpect(status().isNoContent());
+		app.perform(delete(url).with(user("Ravi")).with(csrf())).andExpect(status().isNotFound());
 		app.perform(get("/api/groups/" + goa.id()).with(user("Asha"))).andExpect(jsonPath("$.expenses", hasSize(0)));
 	}
 
@@ -166,6 +166,62 @@ class AppTest {
 					{"description": "x", "amountPaise": 1, "paidBy": "Eve", "splitBetween": ["Eve"]}
 					""")).andExpect(status().isNotFound());
 		}
+	}
+
+	@Test
+	void onlyThePayerCanEditOrDelete() throws Exception {
+		addExpense("Asha", 100, "Asha", "\"Asha\", \"Ravi\"").andExpect(status().isCreated());
+		String url = "/api/groups/" + goa.id() + "/expenses/" + store.expenses(goa.id()).getFirst().id();
+		app.perform(delete(url).with(user("Ravi")).with(csrf())).andExpect(status().isForbidden());
+		app.perform(put(url).with(user("Ravi")).with(csrf()).contentType("application/json").content("""
+				{"description": "x", "amountPaise": 1, "paidBy": "Asha", "splitBetween": ["Asha"]}
+				""")).andExpect(status().isForbidden());
+		assertEquals(100, store.expenses(goa.id()).getFirst().amountPaise());
+	}
+
+	@Test
+	void someoneWhoJoinsLateCanAddThemselvesToAnOldBill() throws Exception {
+		// Petrol is split between two people and already paid back before Eve joins.
+		addExpense("Asha", 30000, "Asha", "\"Asha\", \"Ravi\"").andExpect(status().isCreated());
+		long petrol = store.expenses(goa.id()).getFirst().id();
+		payBack("Asha", "Ravi", "Asha", 15000).andExpect(status().isCreated());
+		long payment = store.expenses(goa.id()).getFirst().id();
+
+		join("Eve", petrol).andExpect(status().isNotFound());
+		store.join(goa.id(), "Eve");
+		join("Eve", petrol).andExpect(status().isNoContent());
+		join("Eve", petrol).andExpect(status().isNoContent());
+		join("Eve", payment).andExpect(status().isBadRequest());
+
+		// Each share is now 10000. Ravi already paid 15000, so Eve owes Asha and Ravi 5000 each.
+		app.perform(get("/api/groups/" + goa.id()).with(user("Eve")))
+				.andExpect(jsonPath("$.balances.Asha").value(5000))
+				.andExpect(jsonPath("$.balances.Ravi").value(5000))
+				.andExpect(jsonPath("$.balances.Eve").value(-10000))
+				.andExpect(jsonPath("$.payments", hasSize(2)));
+	}
+
+	@Test
+	void eitherPersonCanDeleteAPaymentBetweenThem() throws Exception {
+		payBack("Asha", "Ravi", "Ravi", 100).andExpect(status().isBadRequest());
+		payBack("Eve", "Ravi", "Asha", 100).andExpect(status().isNotFound());
+		payBack("Asha", "Ravi", "Asha", 100).andExpect(status().isCreated());
+		store.join(goa.id(), "Eve");
+		String url = "/api/groups/" + goa.id() + "/expenses/" + store.expenses(goa.id()).getFirst().id();
+		app.perform(delete(url).with(user("Eve")).with(csrf())).andExpect(status().isForbidden());
+		app.perform(delete(url).with(user("Asha")).with(csrf())).andExpect(status().isNoContent());
+	}
+
+	private ResultActions join(String sender, long expenseId) throws Exception {
+		return app.perform(post("/api/groups/" + goa.id() + "/expenses/" + expenseId + "/join")
+				.with(user(sender)).with(csrf()));
+	}
+
+	private ResultActions payBack(String sender, String from, String to, long paise) throws Exception {
+		return app.perform(post("/api/groups/" + goa.id() + "/payments").with(user(sender)).with(csrf())
+				.contentType("application/json").content("""
+						{"from": "%s", "to": "%s", "amountPaise": %d}
+						""".formatted(from, to, paise)));
 	}
 
 	private ResultActions signUp(String username, String password) throws Exception {

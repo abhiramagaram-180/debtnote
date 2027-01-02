@@ -35,3 +35,11 @@ create table if not exists expense_people (
 	username text not null references users (username),
 	primary key (expense_id, username)
 );
+
+-- True when one person pays another back, so that nobody else can join the split.
+alter table expenses add column if not exists payback boolean not null default false;
+
+-- Marks the ones saved before that column existed. The page always gave them this description.
+update expenses e set payback = true
+where not payback and exists (select 1 from expense_people p
+	where p.expense_id = e.id and e.description = e.paid_by || ' paid ' || p.username || ' back');

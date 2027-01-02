@@ -41,7 +41,7 @@ export default function GroupPage({ id, username }) {
           {page.expenses.length === 0 && <p>No expenses yet.</p>}
           <ul>
             {page.expenses.map((expense) => (
-              <ExpenseRow key={expense.id} groupId={id} expense={expense} members={page.members} onSaved={load} />
+              <ExpenseRow key={expense.id} groupId={id} expense={expense} members={page.members} username={username} onSaved={load} />
             ))}
           </ul>
         </>
@@ -50,19 +50,31 @@ export default function GroupPage({ id, username }) {
   )
 }
 
-// One expense in the list. "Edit" swaps it for the form.
-function ExpenseRow({ groupId, expense, members, onSaved }) {
+// One expense in the list. The person who paid can edit it. Others can add themselves to the split.
+function ExpenseRow({ groupId, expense, members, username, onSaved }) {
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState('')
+  const isPayer = expense.paidBy === username
+  const isInSplit = expense.splitBetween.includes(username)
 
-  async function remove() {
-    if (!window.confirm(`Delete "${expense.description}"? This cannot be undone.`)) return
+  async function send(question, method, path) {
+    if (!window.confirm(question)) return
     try {
-      await api('DELETE', `/api/groups/${groupId}/expenses/${expense.id}`)
+      await api(method, `/api/groups/${groupId}/expenses/${expense.id}${path}`)
+      setError('')
       await onSaved()
     } catch (problem) {
       setError(problem.message)
     }
+  }
+
+  function remove() {
+    send(`Delete "${expense.description}"? This cannot be undone.`, 'DELETE', '')
+  }
+
+  function addMe() {
+    const people = expense.splitBetween.length + 1
+    send(`Add yourself to "${expense.description}"? ${formatPaise(expense.amountPaise)} will be split between ${people} people.`, 'POST', '/join')
   }
 
   async function saved() {
@@ -82,9 +94,10 @@ function ExpenseRow({ groupId, expense, members, onSaved }) {
     <li>
       <span>
         {expense.description}
-        <small>{expense.paidBy} paid, split between {expense.splitBetween.join(', ')}</small>
-        <button className="plain small" onClick={() => setEditing(true)}>Edit</button>
-        <button className="plain small" onClick={remove}>Delete</button>
+        {!expense.payback && <small>{expense.paidBy} paid, split between {expense.splitBetween.join(', ')}</small>}
+        {!expense.payback && isPayer && <button className="plain small" onClick={() => setEditing(true)}>Edit</button>}
+        {!expense.payback && !isPayer && !isInSplit && <button className="plain small" onClick={addMe}>Add me to this</button>}
+        {(isPayer || (expense.payback && isInSplit)) && <button className="plain small" onClick={remove}>Delete</button>}
         {error && <small className="error" role="alert">{error}</small>}
       </span>
       <strong>{formatPaise(expense.amountPaise)}</strong>
@@ -121,14 +134,11 @@ function SettleUp({ groupId, payments, onSaved }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  // A payment is saved as an expense paid by one person and shared only by the other.
   async function markPaid({ from, to, amountPaise }) {
     if (!window.confirm(`Has ${from} paid ${to} ${formatPaise(amountPaise)}? This only records it.`)) return
     setBusy(true)
     try {
-      await api('POST', `/api/groups/${groupId}/expenses`, {
-        description: `${from} paid ${to} back`, amountPaise, paidBy: from, splitBetween: [to],
-      })
+      await api('POST', `/api/groups/${groupId}/payments`, { from, to, amountPaise })
       setError('')
       await onSaved()
     } catch (problem) {

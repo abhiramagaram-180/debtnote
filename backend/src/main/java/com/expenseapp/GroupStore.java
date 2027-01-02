@@ -67,10 +67,11 @@ public class GroupStore {
 	@Transactional
 	public void addExpense(long groupId, Expense expense) {
 		long id = db.sql("""
-				insert into expenses (group_id, description, amount_paise, paid_by)
-				values (?, ?, ?, ?) returning id
+				insert into expenses (group_id, description, amount_paise, paid_by, payback)
+				values (?, ?, ?, ?, ?) returning id
 				""")
-				.params(groupId, expense.description(), expense.amountPaise(), expense.paidBy())
+				.params(groupId, expense.description(), expense.amountPaise(), expense.paidBy(),
+						expense.payback())
 				.query(Long.class).single();
 		addPeople(id, expense.splitBetween());
 	}
@@ -85,6 +86,18 @@ public class GroupStore {
 				.params(expense.description(), expense.amountPaise(), expense.paidBy(), expenseId).update();
 		db.sql("delete from expense_people where expense_id = ?").param(expenseId).update();
 		addPeople(expenseId, expense.splitBetween());
+		return true;
+	}
+
+	// Adds one person to a split and leaves everything else alone. Joining twice does nothing.
+	// Returns false if the group has no such expense.
+	@Transactional
+	public boolean joinExpense(long groupId, long expenseId, String username) {
+		if (!lockExpense(groupId, expenseId)) {
+			return false;
+		}
+		db.sql("insert into expense_people (expense_id, username) values (?, ?) on conflict do nothing")
+				.params(expenseId, username).update();
 		return true;
 	}
 
@@ -114,14 +127,14 @@ public class GroupStore {
 
 	public List<Expense> expenses(long groupId) {
 		return db.sql("""
-				select e.id, e.description, e.amount_paise, e.paid_by, array_agg(p.username order by p.username) as people
+				select e.id, e.description, e.amount_paise, e.paid_by, e.payback, array_agg(p.username order by p.username) as people
 				from expenses e join expense_people p on p.expense_id = e.id
 				where e.group_id = ?
 				group by e.id order by e.id desc
 				""").param(groupId)
 				.query((row, number) -> new Expense(row.getLong("id"), row.getString("description"),
 						row.getLong("amount_paise"), row.getString("paid_by"),
-						 List.of((String[]) row.getArray("people").getArray())))
+						 List.of((String[]) row.getArray("people").getArray()), row.getBoolean("payback")))
 				.list();
 	}
 

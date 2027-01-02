@@ -28,6 +28,10 @@ public class GroupController {
 	record NewGroup(String name) {
 	}
 
+	// What the page sends to add or edit an expense.
+	record ExpenseForm(String description, long amountPaise, String paidBy, List<String> splitBetween) {
+	}
+
 	// Everything the group screen shows.
 	record GroupPage(Group group, List<String> members, List<Expense> expenses, Map<String, Long> balances,
 			List<SettleUp.Payment> payments) {
@@ -68,32 +72,75 @@ public class GroupController {
 
 	@PostMapping("/api/groups/{id}/expenses")
 	@ResponseStatus(HttpStatus.CREATED)
-	public void addExpense(@PathVariable long id, @RequestBody Expense expense, Principal user) {
+	public void addExpense(@PathVariable long id, @RequestBody ExpenseForm form, Principal user) {
 		findMine(id, user);
-		store.addExpense(id, checkExpense(id, expense));
+		store.addExpense(id, checkExpense(id, form));
 	}
 
-	// Anyone in the group can fix or delete any of its expenses.
+	// Records that one person paid another back. It counts as an expense that only the other person shares.
+	@PostMapping("/api/groups/{id}/payments")
+	@ResponseStatus(HttpStatus.CREATED)
+	public void addPayment(@PathVariable long id, @RequestBody SettleUp.Payment payment, Principal user) {
+		findMine(id, user);
+		if (payment.to() == null || payment.to().equals(payment.from())) {
+			throw badRequest("A payment needs two different people.");
+		}
+		Expense expense = checkExpense(id, new ExpenseForm(payment.from() + " paid " + payment.to() + " back",
+				payment.amountPaise(), payment.from(), List.of(payment.to())));
+		store.addExpense(id, new Expense(null, expense.description(), expense.amountPaise(), expense.paidBy(),
+				expense.splitBetween(), true));
+	}
+
+	// Only the person who paid can edit an expense.
 	@PutMapping("/api/groups/{id}/expenses/{expenseId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	public void editExpense(@PathVariable long id, @PathVariable long expenseId, @RequestBody Expense expense,
+	public void editExpense(@PathVariable long id, @PathVariable long expenseId, @RequestBody ExpenseForm form,
 			Principal user) {
-		findMine(id, user);
-		if (!store.updateExpense(id, expenseId, checkExpense(id, expense))) {
+		Expense old = findExpense(id, expenseId, user);
+		if (old.payback()) {
+			throw badRequest("A payment cannot be edited. Delete it instead.");
+		}
+		if (!old.paidBy().equals(user.getName())) {
+			throw forbidden("Only " + old.paidBy() + " can edit this, because they paid.");
+		}
+		if (!store.updateExpense(id, expenseId, checkExpense(id, form))) {
 			throw expenseGone();
 		}
 	}
 
+	// Anyone else in the group can only add themselves to the split.
+	@PostMapping("/api/groups/{id}/expenses/{expenseId}/join")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void joinExpense(@PathVariable long id, @PathVariable long expenseId, Principal user) {
+		if (findExpense(id, expenseId, user).payback()) {
+			throw badRequest("This is a payment between two people, so it cannot be split.");
+		}
+		if (!store.joinExpense(id, expenseId, user.getName())) {
+			throw expenseGone();
+		}
+	}
+
+	// The person who paid can delete it. Either person can delete a payment between them.
 	@DeleteMapping("/api/groups/{id}/expenses/{expenseId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void deleteExpense(@PathVariable long id, @PathVariable long expenseId, Principal user) {
-		findMine(id, user);
+		Expense expense = findExpense(id, expenseId, user);
+		boolean gotPaidBack = expense.payback() && expense.splitBetween().contains(user.getName());
+		if (!expense.paidBy().equals(user.getName()) && !gotPaidBack) {
+			throw forbidden("Only " + expense.paidBy() + " can delete this, because they paid.");
+		}
 		if (!store.deleteExpense(id, expenseId)) {
 			throw expenseGone();
 		}
 	}
 
-	private Expense checkExpense(long groupId, Expense expense) {
+	private Expense findExpense(long groupId, long expenseId, Principal user) {
+		findMine(groupId, user);
+		return store.expenses(groupId).stream().filter(expense -> expense.id() == expenseId).findFirst()
+				.orElseThrow(GroupController::expenseGone);
+	}
+
+	private Expense checkExpense(long groupId, ExpenseForm expense) {
 		String description = checkText(expense.description(), "description");
 
 		if (expense.amountPaise() <= 0 || expense.amountPaise() > MAX_PAISE) {
@@ -108,7 +155,7 @@ public class GroupController {
 		if (!members.contains(expense.paidBy()) || !members.containsAll(people)) {
 			throw badRequest("Everyone in an expense must be in the group.");
 		}
-		return new Expense(null, description, expense.amountPaise(), expense.paidBy(), List.copyOf(people));
+		return new Expense(null, description, expense.amountPaise(), expense.paidBy(), List.copyOf(people), false);
 	}
 
 	// Every group request goes through this, so people only reach groups they belong to.
@@ -126,6 +173,10 @@ public class GroupController {
 
 	private static ResponseStatusException expenseGone() {
 		return new ResponseStatusException(HttpStatus.NOT_FOUND, "This expense was already deleted.");
+	}
+
+	private static ResponseStatusException forbidden(String message) {
+		return new ResponseStatusException(HttpStatus.FORBIDDEN, message);
 	}
 
 	private static ResponseStatusException badRequest(String message) {

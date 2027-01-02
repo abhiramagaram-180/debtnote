@@ -18,7 +18,7 @@ class MoneyTest {
 
 	@Test
 	void leftoverPaiseAreSharedOutExactly() {
-		Expense tea = new Expense(null, "Tea", 100, "Ravi", List.of("Asha", "Meera", "Ravi"));
+		Expense tea = new Expense(null, "Tea", 100, "Ravi", List.of("Asha", "Meera", "Ravi"), false);
 		assertEquals(Map.of("Asha", -34L, "Meera", -33L, "Ravi", 67L), BalanceCalculator.calculate(List.of(tea)));
 	}
 
