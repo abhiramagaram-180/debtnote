@@ -48,7 +48,9 @@ export default function GroupPage({ id, tab, expenseId, username }) {
         subtitle={page?.members.join(', ')}
         action={page && <button className="onBlack" onClick={() => setInviting(true)}>Invite</button>}
       >
-        {page && tab === 'balances' && <MyBalance paise={page.balances[username] ?? 0} />}
+        {page && tab === 'balances' && (
+          <MyBalance paise={page.balances[username] ?? 0} hasDebts={page.debts.some(({ from, to }) => from === username || to === username)} />
+        )}
       </Header>
 
       <main className="withTabs">
@@ -60,7 +62,7 @@ export default function GroupPage({ id, tab, expenseId, username }) {
         )}
         {editing && <ExpenseForm groupId={id} members={page.members} username={username} expense={editing} onSaved={savedExpense} />}
         {page && tab === 'edit' && !editing && <p>This expense was deleted.</p>}
-        {page && tab === 'balances' && <Balances members={page.members} balances={page.balances} username={username} />}
+        {page && tab === 'balances' && <Balances members={page.members} debts={page.debts} username={username} />}
         {page && tab === 'settle' && <SettleUp groupId={id} payments={page.payments} username={username} onChange={load} />}
       </main>
 
@@ -78,35 +80,78 @@ export default function GroupPage({ id, tab, expenseId, username }) {
   )
 }
 
-function MyBalance({ paise }) {
-  if (paise === 0) return <p className="mine">You are settled up</p>
+// Someone who owes one person what another owes them is at zero overall, but not settled up.
+function MyBalance({ paise, hasDebts }) {
+  if (paise === 0 && !hasDebts) return <p className="mine">You are settled up</p>
   return (
     <p className="mine">
-      {paise > 0 ? 'You get back' : 'You owe'}
+      {paise > 0 ? 'You get back' : paise < 0 ? 'You owe' : 'Overall'}
       <strong>{formatPaise(Math.abs(paise))}</strong>
     </p>
   )
 }
 
-// balances looks like { Asha: 20000, Ravi: -10000 }. Positive means the person is owed money.
-function Balances({ members, balances, username }) {
+// Two parts: what is between you and each person, then who owes whom in the whole group.
+// Both come straight from the bills, so they can name different people than the Settle up tab.
+function Balances({ members, debts, username }) {
   const others = members.filter((name) => name !== username)
   if (others.length === 0) return <div className="empty"><h2>Only you so far</h2><p>Invite friends to start splitting.</p></div>
 
+  // Above zero: they owe you. Below zero: you owe them.
+  function betweenYouAnd(name) {
+    const toYou = debts.find((debt) => debt.from === name && debt.to === username)
+    const toThem = debts.find((debt) => debt.from === username && debt.to === name)
+    return (toYou?.amountPaise ?? 0) - (toThem?.amountPaise ?? 0)
+  }
+
+  // People who owe you, then people you owe, then everyone at zero.
+  const group = (paise) => (paise > 0 ? 0 : paise < 0 ? 1 : 2)
+  const rows = others
+    .map((name) => ({ name, paise: betweenYouAnd(name) }))
+    .sort((a, b) => group(a.paise) - group(b.paise) || Math.abs(b.paise) - Math.abs(a.paise))
+
+  const you = (name) => (name === username ? 'You' : name)
+
   return (
-    <ul className="card">
-      {others.map((name) => {
-        const paise = balances[name] ?? 0
-        return (
-          <li key={name} className="line">
-            <span>{name}</span>
-            {paise === 0 && <span className="muted">settled up</span>}
-            {paise > 0 && <span className="owed">gets back <strong>{formatPaise(paise)}</strong></span>}
-            {paise < 0 && <span>owes <strong>{formatPaise(-paise)}</strong></span>}
-          </li>
-        )
-      })}
-    </ul>
+    <>
+      <section>
+        <h2>You and each person</h2>
+        <table className="card">
+          <thead>
+            <tr><th scope="col">Name</th><th scope="col">Balance</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(({ name, paise }) => (
+              <tr key={name}>
+                <th scope="row">
+                  {name}
+                  <small>{paise > 0 ? 'owes you' : paise < 0 ? 'you owe' : 'nothing owed'}</small>
+                </th>
+                <td className={paise > 0 ? 'owed' : paise < 0 ? 'owes' : 'muted'}>
+                  {paise > 0 && '+'}{paise < 0 && '−'}{formatPaise(Math.abs(paise))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Whole group</h2>
+        {debts.length === 0 && <p className="muted">Nobody owes anything.</p>}
+        {debts.length > 0 && (
+          <ul className="card">
+            {debts.map(({ from, to, amountPaise }) => (
+              <li key={`${from} ${to}`} className="line">
+                <span>{you(from)} {from === username ? 'owe' : 'owes'} {to === username ? 'you' : to}</span>
+                <strong>{formatPaise(amountPaise)}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
+        {debts.length > 0 && <p className="muted">Settle up may name different people, because it finds the fewest payments.</p>}
+      </section>
+    </>
   )
 }
 

@@ -68,6 +68,16 @@ li + li { border-top: 1px solid var(--line); }
 .initial { display: grid; place-items: center; flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--soft); font-weight: 650; }
 .initial.you { background: var(--black); color: white; }
 
+section { display: grid; gap: 12px; }
+section + section { margin-top: 8px; }
+section h2 { font-size: 19px; }
+table.card { width: 100%; border-collapse: separate; border-spacing: 0; }
+th, td { padding: 12px 0; border-top: 1px solid var(--line); text-align: left; }
+thead th { border: 0; padding: 10px 0 8px; color: var(--muted); font-size: 15px; font-weight: 450; }
+tbody th { font-weight: 450; overflow-wrap: anywhere; }
+th:last-child, td { padding-left: 16px; text-align: right; white-space: nowrap; }
+td { font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
 /* Forms */
 form { display: grid; gap: 18px; }
 label { display: grid; gap: 8px; }
@@ -127,3 +137,4 @@ dialog::backdrop { background: rgb(0 0 0 / 0.6); }
 .muted { color: var(--muted); }
 .center { text-align: center; }
 .owed { color: var(--green); }
+.owes { color: var(--red); }

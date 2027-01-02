@@ -3,6 +3,8 @@ package com.expenseapp;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +22,48 @@ class MoneyTest {
 	void leftoverPaiseAreSharedOutExactly() {
 		Expense tea = new Expense(null, "Tea", 100, "Ravi", List.of("Asha", "Meera", "Ravi"), false);
 		assertEquals(Map.of("Asha", -34L, "Meera", -33L, "Ravi", 67L), BalanceCalculator.calculate(List.of(tea)));
+	}
+
+	@Test
+	void debtsShowBothWhatYouOweAndWhatYouAreOwed() {
+		List<Expense> bills = new ArrayList<>(List.of(
+				new Expense(1L, "Tickets", 60000, "Asha", List.of("Asha", "Ravi"), false),
+				new Expense(2L, "Petrol", 20000, "Meera", List.of("Asha", "Meera"), false),
+				new Expense(3L, "Tea", 2000, "Ravi", List.of("Asha", "Ravi"), false)));
+		assertEquals(List.of(new Payment("Asha", "Meera", 10000), new Payment("Ravi", "Asha", 29000)),
+				BalanceCalculator.debts(bills));
+
+		// Ravi settles for everyone by the shortcut: 19000 to Asha and 10000 to Meera.
+		bills.add(new Expense(4L, "", 19000, "Ravi", List.of("Asha"), true));
+		bills.add(new Expense(5L, "", 10000, "Ravi", List.of("Meera"), true));
+		assertEquals(List.of(), BalanceCalculator.debts(bills));
+
+		// The old circle of debts must not come back with the next bill.
+		bills.add(new Expense(6L, "Snacks", 500, "Kiran", List.of("Dev"), false));
+		assertEquals(List.of(new Payment("Dev", "Kiran", 500)), BalanceCalculator.debts(bills));
+	}
+
+	@Test
+	void debtsAlwaysAddUpToTheBalances() {
+		Random random = new Random(3);
+		List<String> names = List.of("Asha", "Dev", "Kiran", "Meera", "Ravi");
+		for (int round = 0; round < 1000; round++) {
+			List<Expense> bills = new ArrayList<>();
+			for (int i = 0; i < 1 + random.nextInt(8); i++) {
+				List<String> people = new ArrayList<>(names);
+				Collections.shuffle(people, random);
+				bills.add(new Expense(null, "x", 1 + random.nextInt(50), names.get(random.nextInt(5)),
+						List.copyOf(people.subList(0, 1 + random.nextInt(5))), false));
+			}
+			Map<String, Long> fromDebts = new HashMap<>();
+			for (Payment debt : BalanceCalculator.debts(bills)) {
+				assertTrue(debt.amountPaise() > 0);
+				fromDebts.merge(debt.from(), -debt.amountPaise(), Long::sum);
+				fromDebts.merge(debt.to(), debt.amountPaise(), Long::sum);
+			}
+			BalanceCalculator.calculate(bills).forEach(
+					(name, paise) -> assertEquals(paise, fromDebts.getOrDefault(name, 0L), bills.toString()));
+		}
 	}
 
 	@Test

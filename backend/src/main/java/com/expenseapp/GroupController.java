@@ -34,7 +34,7 @@ public class GroupController {
 
 	// Everything the group screen shows.
 	record GroupPage(Group group, List<String> members, List<Expense> expenses, Map<String, Long> balances,
-			List<SettleUp.Payment> payments) {
+			List<SettleUp.Payment> debts, List<SettleUp.Payment> payments) {
 	}
 
 	private final GroupStore store;
@@ -67,7 +67,8 @@ public class GroupController {
 		Group group = findMine(id, user);
 		List<Expense> expenses = store.expenses(id);
 		Map<String, Long> balances = BalanceCalculator.calculate(expenses);
-		return new GroupPage(group, store.members(id), expenses, balances, SettleUp.payments(balances));
+		return new GroupPage(group, store.members(id), expenses, balances,
+				BalanceCalculator.debts(expenses.reversed()), SettleUp.payments(balances));
 	}
 
 	@PostMapping("/api/groups/{id}/expenses")
