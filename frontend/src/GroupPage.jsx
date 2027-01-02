@@ -28,6 +28,7 @@ export default function GroupPage({ id, username }) {
           <h2>{page.group.name}</h2>
           <p>{page.members.join(', ')}</p>
           <InviteLink code={page.group.inviteCode} />
+          <Guests groupId={id} guests={page.guests} onSaved={load} />
 
           <h3>Balances</h3>
           <Balances balances={page.balances} />
@@ -89,6 +90,64 @@ function ExpenseRow({ groupId, expense, members, onSaved }) {
       </span>
       <strong>{formatPaise(expense.amountPaise)}</strong>
     </li>
+  )
+}
+
+// Friends who have not signed up. They can be in expenses, and take them over after joining.
+function Guests({ groupId, guests, onSaved }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function send(action, guestName) {
+    setBusy(true)
+    try {
+      await api('POST', `/api/groups/${groupId}/guests${action}`, { name: guestName })
+      setName('')
+      setError('')
+      await onSaved()
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function add(event) {
+    event.preventDefault()
+    send('', name)
+  }
+
+  function claim(guest) {
+    const question = `Are you ${guest}? Their expenses and balance will become yours. This cannot be undone.`
+    if (window.confirm(question)) send('/claim', guest)
+  }
+
+  return (
+    <>
+      <h3>Friends who have not joined</h3>
+      <ul>
+        {guests.map((guest) => (
+          <li key={guest}>
+            <span>{guest}</span>
+            <span>
+              <button className="plain small" disabled={busy} onClick={() => claim(guest)}>This is me</button>
+              <button className="plain small" disabled={busy} onClick={() => send('/remove', guest)}>Remove</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <form onSubmit={add}>
+        <label>
+          Add a friend by name, to split with them before they sign up
+          <span className="row">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Meera" maxLength={30} required />
+            <button disabled={busy}>Add</button>
+          </span>
+        </label>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
   )
 }
 

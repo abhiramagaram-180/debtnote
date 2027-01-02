@@ -4,9 +4,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 // All the SQL for groups and their expenses.
 @Repository
@@ -14,6 +16,9 @@ public class GroupStore {
 
 	public record Group(long id, String name, String inviteCode) {
 	}
+
+	// Ends the name of every friend who has not signed up.
+	public static final String GUEST = " (guest)";
 
 	private final JdbcClient db;
 
@@ -64,6 +69,77 @@ public class GroupStore {
 				.param(groupId).query(String.class).list();
 	}
 
+	// Returns false if the group already has a guest with this name.
+	public boolean addGuest(long groupId, String name) {
+		return db.sql("""
+				insert into group_members (group_id, username)
+				select :group, :name
+				where not exists (select 1 from group_members
+					where group_id = :group and lower(username) = lower(:name))
+				""").param("group", groupId).param("name", name + GUEST).update() == 1;
+	}
+
+	// Returns false if an expense still uses the guest.
+	@Transactional
+	public boolean removeGuest(long groupId, String guest) {
+		lockGuest(groupId, guest);
+		boolean used = db.sql("""
+				select exists (select 1 from expenses e left join expense_people p on p.expense_id = e.id
+					where e.group_id = ? and (e.paid_by = ? or p.username = ?))
+				""").params(groupId, guest, guest).query(Boolean.class).single();
+		if (!used) {
+			db.sql("delete from group_members where group_id = ? and username = ?").params(groupId, guest).update();
+		}
+		return !used;
+	}
+
+	// Hands all of a guest's expenses to the real person, then removes the guest.
+	// If both are in the same expense, changes nothing and returns that expense's description.
+	@Transactional
+	public Optional<String> claimGuest(long groupId, String guest, String username) {
+		lockGuest(groupId, guest);
+		Optional<String> clash = db.sql("""
+				select e.description from expenses e
+				join expense_people a on a.expense_id = e.id and a.username = ?
+				join expense_people b on b.expense_id = e.id and b.username = ?
+				where e.group_id = ? order by e.id limit 1
+				""").params(guest, username, groupId).query(String.class).optional();
+		if (clash.isPresent()) {
+			return clash;
+		}
+
+		// Write down today's order first, so the new name cannot move a leftover paisa to someone else.
+		db.sql("""
+				update expense_people p set position = o.place
+				from (select expense_id, username,
+						row_number() over (partition by expense_id order by position, username) as place
+					from expense_people
+					where expense_id in (select expense_id from expense_people where username = :guest)
+						and expense_id in (select id from expenses where group_id = :group)) o
+				where p.expense_id = o.expense_id and p.username = o.username
+				""").param("guest", guest).param("group", groupId).update();
+		db.sql("""
+				update expense_people set username = ?
+				where username = ? and expense_id in (select id from expenses where group_id = ?)
+				""").params(username, guest, groupId).update();
+		db.sql("update expenses set paid_by = ? where paid_by = ? and group_id = ?")
+				.params(username, guest, groupId).update();
+		db.sql("delete from group_members where group_id = ? and username = ?").params(groupId, guest).update();
+		return Optional.empty();
+	}
+
+	// Makes anyone saving an expense with this guest wait until we finish.
+	private void lockGuest(long groupId, String guest) {
+		if (guest == null || !guest.endsWith(GUEST) || !lockMember(groupId, guest, "for update")) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This guest is no longer in the group.");
+		}
+	}
+
+	private boolean lockMember(long groupId, String name, String lock) {
+		return db.sql("select username from group_members where group_id = ? and username = ? " + lock)
+				.params(groupId, name).query(String.class).optional().isPresent();
+	}
+
 	@Transactional
 	public void addExpense(long groupId, Expense expense) {
 		long id = db.sql("""
@@ -72,7 +148,7 @@ public class GroupStore {
 				""")
 				.params(groupId, expense.description(), expense.amountPaise(), expense.paidBy())
 				.query(Long.class).single();
-		addPeople(id, expense.splitBetween());
+		addPeople(groupId, id, expense.splitBetween());
 	}
 
 	// Returns false if the group has no such expense.
@@ -84,7 +160,7 @@ public class GroupStore {
 		db.sql("update expenses set description = ?, amount_paise = ?, paid_by = ? where id = ?")
 				.params(expense.description(), expense.amountPaise(), expense.paidBy(), expenseId).update();
 		db.sql("delete from expense_people where expense_id = ?").param(expenseId).update();
-		addPeople(expenseId, expense.splitBetween());
+		addPeople(groupId, expenseId, expense.splitBetween());
 		return true;
 	}
 
@@ -105,8 +181,12 @@ public class GroupStore {
 				.params(expenseId, groupId).query(Long.class).optional().isPresent();
 	}
 
-	private void addPeople(long expenseId, List<String> people) {
+	private void addPeople(long groupId, long expenseId, List<String> people) {
 		for (String person : people) {
+			// The lock stops a guest from being removed halfway through.
+			if (!lockMember(groupId, person, "for key share")) {
+				throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Everyone in an expense must be in the group.");
+			}
 			db.sql("insert into expense_people (expense_id, username) values (?, ?)")
 					.params(expenseId, person).update();
 		}
@@ -114,7 +194,7 @@ public class GroupStore {
 
 	public List<Expense> expenses(long groupId) {
 		return db.sql("""
-				select e.id, e.description, e.amount_paise, e.paid_by, array_agg(p.username order by p.username) as people
+				select e.id, e.description, e.amount_paise, e.paid_by, array_agg(p.username order by p.position, p.username) as people
 				from expenses e join expense_people p on p.expense_id = e.id
 				where e.group_id = ?
 				group by e.id order by e.id desc

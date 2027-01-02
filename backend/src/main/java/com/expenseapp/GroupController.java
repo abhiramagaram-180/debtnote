@@ -28,8 +28,11 @@ public class GroupController {
 	record NewGroup(String name) {
 	}
 
+	record Guest(String name) {
+	}
+
 	// Everything the group screen shows.
-	record GroupPage(Group group, List<String> members, List<Expense> expenses, Map<String, Long> balances,
+	record GroupPage(Group group, List<String> members, List<String> guests, List<Expense> expenses, Map<String, Long> balances,
 			List<SettleUp.Payment> payments) {
 	}
 
@@ -63,7 +66,44 @@ public class GroupController {
 		Group group = findMine(id, user);
 		List<Expense> expenses = store.expenses(id);
 		Map<String, Long> balances = BalanceCalculator.calculate(expenses);
-		return new GroupPage(group, store.members(id), expenses, balances, SettleUp.payments(balances));
+		List<String> members = store.members(id);
+		List<String> guests = members.stream().filter(name -> name.endsWith(GroupStore.GUEST)).toList();
+		return new GroupPage(group, members, guests, expenses, balances, SettleUp.payments(balances));
+	}
+
+	// Adds a friend who has not signed up yet.
+	@PostMapping("/api/groups/{id}/guests")
+	@ResponseStatus(HttpStatus.CREATED)
+	public void addGuest(@PathVariable long id, @RequestBody Guest guest, Principal user) {
+		findMine(id, user);
+		// Letters in any language, numbers, spaces and a few marks.
+		if (guest.name() == null || !guest.name().strip().matches("[\\p{L}\\p{M}\\p{N}_ .'-]{1,30}")) {
+			throw badRequest("A friend's name needs 1 to 30 letters or numbers.");
+		}
+		if (!store.addGuest(id, guest.name().strip())) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "The group already has a guest with that name.");
+		}
+	}
+
+	@PostMapping("/api/groups/{id}/guests/remove")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void removeGuest(@PathVariable long id, @RequestBody Guest guest, Principal user) {
+		findMine(id, user);
+		if (!store.removeGuest(id, guest.name())) {
+			throw new ResponseStatusException(HttpStatus.CONFLICT,
+					guest.name() + " is in an expense. Take them out of it first.");
+		}
+	}
+
+	// "This is me": the logged-in user takes over a guest's expenses.
+	@PostMapping("/api/groups/{id}/guests/claim")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void claimGuest(@PathVariable long id, @RequestBody Guest guest, Principal user) {
+		findMine(id, user);
+		store.claimGuest(id, guest.name(), user.getName()).ifPresent(description -> {
+			throw new ResponseStatusException(HttpStatus.CONFLICT, "You and " + guest.name() + " are both in \""
+					+ description + "\". Edit that expense to remove one of you first.");
+		});
 	}
 
 	@PostMapping("/api/groups/{id}/expenses")
