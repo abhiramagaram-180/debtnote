@@ -10,10 +10,10 @@ export function rupeesToPaise(text) {
   return total > 0 ? total : null
 }
 
-// 30000 -> "₹300.00"
+// 30000 -> "₹300", 9950 -> "₹99.50"
 export function formatPaise(paise) {
   const rupees = Math.floor(paise / 100).toLocaleString('en-IN')
-  return `₹${rupees}.${String(paise % 100).padStart(2, '0')}`
+  return paise % 100 === 0 ? `₹${rupees}` : `₹${rupees}.${String(paise % 100).padStart(2, '0')}`
 }
 
 // 9950 -> "99.50", for putting a saved amount back in the form.

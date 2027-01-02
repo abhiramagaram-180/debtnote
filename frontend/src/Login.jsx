@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from './api.js'
+import Header from './Header.jsx'
 
 export default function Login({ onLogin }) {
   const [isNew, setIsNew] = useState(false)
@@ -28,8 +29,10 @@ export default function Login({ onLogin }) {
 
   return (
     <>
-      {invited && <p className="note">You have been invited to a group. Log in or sign up to join it.</p>}
-      <h2>{isNew ? 'Sign up' : 'Log in'}</h2>
+      <Header title="Debtnote" subtitle="Split trip and hostel bills with friends." />
+      <main>
+        {invited && <p className="note">You have been invited to a group. Log in or sign up to join it.</p>}
+        <h2>{isNew ? 'Sign up' : 'Log in'}</h2>
       <form onSubmit={submit}>
         <label>
           Username
@@ -44,8 +47,9 @@ export default function Login({ onLogin }) {
       {error && <p className="error" role="alert">{error}</p>}
       <p>
         {isNew ? 'Already have an account? ' : 'New here? '}
-        <button className="plain" onClick={() => { setIsNew(!isNew); setError('') }}>{isNew ? 'Log in' : 'Sign up'}</button>
+        <button className="link" onClick={() => { setIsNew(!isNew); setError('') }}>{isNew ? 'Log in' : 'Sign up'}</button>
       </p>
+      </main>
     </>
   )
 }

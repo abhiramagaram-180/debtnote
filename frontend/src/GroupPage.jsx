@@ -1,10 +1,23 @@
 import { useEffect, useState } from 'react'
 import { api } from './api.js'
-import { formatPaise, paiseToRupees, rupeesToPaise } from './money.js'
+import ExpenseForm from './ExpenseForm.jsx'
+import Expenses from './Expenses.jsx'
+import Header from './Header.jsx'
+import { formatPaise } from './money.js'
+import { Confirm, Sheet } from './Sheet.jsx'
 
-export default function GroupPage({ id, username }) {
+const tabs = [
+  { id: 'expenses', name: 'Expenses', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
+  { id: 'add', name: 'Add', icon: 'M12 5v14M5 12h14' },
+  { id: 'balances', name: 'Balances', icon: 'M12 4v16M8 20h8M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z' },
+  { id: 'settle', name: 'Settle up', icon: 'M4 8h14l-4-4M20 16H6l4 4' },
+]
+
+// One group. The address picks the tab, see App.jsx.
+export default function GroupPage({ id, tab, expenseId, username }) {
   const [page, setPage] = useState(null)
   const [error, setError] = useState('')
+  const [inviting, setInviting] = useState(false)
 
   async function load() {
     try {
@@ -15,97 +28,131 @@ export default function GroupPage({ id, username }) {
     }
   }
 
+  // Also runs on every tab change, to pick up what friends have added.
   useEffect(() => {
     load()
-  }, [])
+  }, [tab])
+
+  async function savedExpense() {
+    await load()
+    window.location.hash = `${id}/expenses`
+  }
+
+  const editing = tab === 'edit' && page?.expenses.find((expense) => expense.id === expenseId)
 
   return (
     <>
-      <p><a href="#">← All groups</a></p>
-      {error && <p className="error" role="alert">{error}</p>}
-      {page && (
-        <>
-          <h2>{page.group.name}</h2>
-          <p>{page.members.join(', ')}</p>
-          <InviteLink code={page.group.inviteCode} />
+      <Header
+        back={tab === 'edit' ? `#${id}/expenses` : '#'}
+        title={page?.group.name}
+        subtitle={page?.members.join(', ')}
+        action={page && <button className="onNote" onClick={() => setInviting(true)}>Invite</button>}
+      >
+        {page && tab === 'balances' && <MyBalance paise={page.balances[username] ?? 0} />}
+      </Header>
 
-          <h3>Balances</h3>
-          <Balances balances={page.balances} />
-          <SettleUp groupId={id} payments={page.payments} onSaved={load} />
+      <main className="withTabs">
+        {error && <p className="error" role="alert">{error}</p>}
+        {page && tab === 'expenses' && <Expenses groupId={id} expenses={page.expenses} username={username} onChange={load} />}
+        {/* The key starts a fresh form, with everyone picked, when someone joins. */}
+        {page && tab === 'add' && (
+          <ExpenseForm key={page.members.join()} groupId={id} members={page.members} username={username} onSaved={savedExpense} />
+        )}
+        {editing && <ExpenseForm groupId={id} members={page.members} username={username} expense={editing} onSaved={savedExpense} />}
+        {page && tab === 'edit' && !editing && <p>This expense was deleted.</p>}
+        {page && tab === 'balances' && <Balances members={page.members} balances={page.balances} username={username} />}
+        {page && tab === 'settle' && <SettleUp groupId={id} payments={page.payments} username={username} onChange={load} />}
+      </main>
 
-          <h3>Add an expense</h3>
-          {/* The key starts a fresh form, with everyone ticked, when someone joins. */}
-          <ExpenseForm key={page.members.join()} groupId={id} members={page.members} username={username} onSaved={load} />
+      <nav>
+        {tabs.map(({ id: tabId, name, icon }) => (
+          <a key={tabId} href={`#${id}/${tabId}`} className={tabId === 'add' ? 'add' : ''} aria-current={tabId === tab ? 'page' : undefined}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
+            {name}
+          </a>
+        ))}
+      </nav>
 
-          <h3>Expenses</h3>
-          {page.expenses.length === 0 && <p>No expenses yet.</p>}
-          <ul>
-            {page.expenses.map((expense) => (
-              <ExpenseRow key={expense.id} groupId={id} expense={expense} members={page.members} username={username} onSaved={load} />
-            ))}
-          </ul>
-        </>
+      {inviting && <Invite code={page.group.inviteCode} name={page.group.name} onClose={() => setInviting(false)} />}
+    </>
+  )
+}
+
+function MyBalance({ paise }) {
+  if (paise === 0) return <p className="mine">You are settled up</p>
+  return (
+    <p className="mine">
+      {paise > 0 ? 'You get back' : 'You owe'}
+      <strong>{formatPaise(Math.abs(paise))}</strong>
+    </p>
+  )
+}
+
+// balances looks like { Asha: 20000, Ravi: -10000 }. Positive means the person is owed money.
+function Balances({ members, balances, username }) {
+  const others = members.filter((name) => name !== username)
+  if (others.length === 0) return <div className="empty"><h2>Only you so far</h2><p>Invite friends to start splitting.</p></div>
+
+  return (
+    <ul>
+      {others.map((name) => {
+        const paise = balances[name] ?? 0
+        return (
+          <li key={name} className="line">
+            <span>{name}</span>
+            {paise === 0 && <span className="muted">settled up</span>}
+            {paise > 0 && <span className="owed">gets back <strong>{formatPaise(paise)}</strong></span>}
+            {paise < 0 && <span className="owes">owes <strong>{formatPaise(-paise)}</strong></span>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+// The fewest payments that settle the group. The app only records them, it never moves money.
+function SettleUp({ groupId, payments, username, onChange }) {
+  const [paying, setPaying] = useState(null)
+
+  if (payments.length === 0) {
+    return <div className="empty"><h2>All settled up</h2><p>Nobody in this group owes anything.</p></div>
+  }
+
+  function describe({ from, to }) {
+    if (from === username) return `You pay ${to}`
+    return `${from} pays ${to === username ? 'you' : to}`
+  }
+
+  async function markPaid() {
+    await api('POST', `/api/groups/${groupId}/payments`, paying)
+    await onChange()
+  }
+
+  return (
+    <>
+      <p className="muted">The fewest payments that clear every balance.</p>
+      <ul>
+        {payments.map((payment) => (
+          <li key={`${payment.from} ${payment.to}`} className="line">
+            <span>{describe(payment)}<strong className="amount">{formatPaise(payment.amountPaise)}</strong></span>
+            <button className="soft" onClick={() => setPaying(payment)}>Mark as paid</button>
+          </li>
+        ))}
+      </ul>
+      {paying && (
+        <Confirm
+          title={`${describe(paying)} ${formatPaise(paying.amountPaise)}`}
+          text="Mark this as paid once the money has changed hands. Debtnote only keeps the record."
+          button="Mark as paid"
+          onConfirm={markPaid}
+          onClose={() => setPaying(null)}
+        />
       )}
     </>
   )
 }
 
-// One expense in the list. The person who paid can edit it. Others can add themselves to the split.
-function ExpenseRow({ groupId, expense, members, username, onSaved }) {
-  const [editing, setEditing] = useState(false)
-  const [error, setError] = useState('')
-  const isPayer = expense.paidBy === username
-  const isInSplit = expense.splitBetween.includes(username)
-
-  async function send(question, method, path) {
-    if (!window.confirm(question)) return
-    try {
-      await api(method, `/api/groups/${groupId}/expenses/${expense.id}${path}`)
-      setError('')
-      await onSaved()
-    } catch (problem) {
-      setError(problem.message)
-    }
-  }
-
-  function remove() {
-    send(`Delete "${expense.description}"? This cannot be undone.`, 'DELETE', '')
-  }
-
-  function addMe() {
-    const people = expense.splitBetween.length + 1
-    send(`Add yourself to "${expense.description}"? ${formatPaise(expense.amountPaise)} will be split between ${people} people.`, 'POST', '/join')
-  }
-
-  async function saved() {
-    setEditing(false)
-    await onSaved()
-  }
-
-  if (editing) {
-    return (
-      <li className="editing">
-        <ExpenseForm groupId={groupId} members={members} expense={expense} onSaved={saved} onCancel={() => setEditing(false)} />
-      </li>
-    )
-  }
-
-  return (
-    <li>
-      <span>
-        {expense.description}
-        {!expense.payback && <small>{expense.paidBy} paid, split between {expense.splitBetween.join(', ')}</small>}
-        {!expense.payback && isPayer && <button className="plain small" onClick={() => setEditing(true)}>Edit</button>}
-        {!expense.payback && !isPayer && !isInSplit && <button className="plain small" onClick={addMe}>Add me to this</button>}
-        {(isPayer || (expense.payback && isInSplit)) && <button className="plain small" onClick={remove}>Delete</button>}
-        {error && <small className="error" role="alert">{error}</small>}
-      </span>
-      <strong>{formatPaise(expense.amountPaise)}</strong>
-    </li>
-  )
-}
-
-function InviteLink({ code }) {
+function Invite({ code, name, onClose }) {
   const link = `${window.location.origin}/?join=${code}`
   const [copied, setCopied] = useState(false)
 
@@ -118,138 +165,18 @@ function InviteLink({ code }) {
     }
   }
 
-  return (
-    <label>
-      Invite link (anyone with it can join)
-      <span className="row">
-        <input value={link} readOnly onFocus={(e) => e.target.select()} />
-        <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-      </span>
-    </label>
-  )
-}
-
-// The fewest payments that settle the group. The app only records them, it never moves money.
-function SettleUp({ groupId, payments, onSaved }) {
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  async function markPaid({ from, to, amountPaise }) {
-    if (!window.confirm(`Has ${from} paid ${to} ${formatPaise(amountPaise)}? This only records it.`)) return
-    setBusy(true)
-    try {
-      await api('POST', `/api/groups/${groupId}/payments`, { from, to, amountPaise })
-      setError('')
-      await onSaved()
-    } catch (problem) {
-      setError(problem.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (payments.length === 0) return null
-
-  return (
-    <>
-      <h3>Settle up</h3>
-      <ul>
-        {payments.map((payment) => (
-          <li key={`${payment.from} ${payment.to}`}>
-            <span>{payment.from} pays {payment.to} <strong>{formatPaise(payment.amountPaise)}</strong></span>
-            <button className="plain" disabled={busy} onClick={() => markPaid(payment)}>Mark as paid</button>
-          </li>
-        ))}
-      </ul>
-      {error && <p className="error" role="alert">{error}</p>}
-    </>
-  )
-}
-
-// Adds a new expense, or changes the one it is given.
-function ExpenseForm({ groupId, members, username, expense, onSaved, onCancel }) {
-  const [description, setDescription] = useState(expense?.description ?? '')
-  const [amount, setAmount] = useState(expense ? paiseToRupees(expense.amountPaise) : '')
-  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? username)
-  const [splitBetween, setSplitBetween] = useState(expense?.splitBetween ?? members)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  function toggle(name) {
-    setSplitBetween(splitBetween.includes(name) ? splitBetween.filter((other) => other !== name) : [...splitBetween, name])
-  }
-
-  async function submit(event) {
-    event.preventDefault()
-    const amountPaise = rupeesToPaise(amount)
-    if (amountPaise === null) {
-      setError('Enter an amount above zero, like 300 or 99.50.')
-      return
-    }
-    setBusy(true)
-    try {
-      const body = { description, amountPaise, paidBy, splitBetween }
-      if (expense) {
-        await api('PUT', `/api/groups/${groupId}/expenses/${expense.id}`, body)
-      } else {
-        await api('POST', `/api/groups/${groupId}/expenses`, body)
-        setDescription('')
-        setAmount('')
-      }
-      setError('')
-      await onSaved()
-    } catch (problem) {
-      setError(problem.message)
-    } finally {
-      setBusy(false)
-    }
+  function share() {
+    // Opens the phone's own share menu. Closing that menu counts as an error, which we ignore.
+    navigator.share({ title: 'Debtnote', text: `Join ${name} on Debtnote`, url: link }).catch(() => {})
   }
 
   return (
-    <form onSubmit={submit}>
-      <label>
-        What was it for?
-        <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Dinner" maxLength={100} required />
-      </label>
-      <label>
-        Amount in rupees
-        <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="300" inputMode="decimal" required />
-      </label>
-      <label>
-        Who paid?
-        <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
-          {members.map((name) => <option key={name}>{name}</option>)}
-        </select>
-      </label>
-      <fieldset>
-        <legend>Split equally between</legend>
-        {members.map((name) => (
-          <label key={name} className="tick">
-            <input type="checkbox" checked={splitBetween.includes(name)} onChange={() => toggle(name)} />
-            {name}
-          </label>
-        ))}
-      </fieldset>
-      {error && <p className="error" role="alert">{error}</p>}
-      <button disabled={busy}>{expense ? 'Save changes' : 'Add expense'}</button>
-      {expense && <button type="button" className="plain" onClick={onCancel}>Cancel</button>}
-    </form>
-  )
-}
-
-// balances looks like { Asha: 20000, Ravi: -10000 }. Positive means the person is owed money.
-function Balances({ balances }) {
-  const people = Object.entries(balances).filter(([, paise]) => paise !== 0)
-  if (people.length === 0) return <p>Everyone is settled up.</p>
-
-  return (
-    <ul>
-      {people.map(([name, paise]) => (
-        <li key={name}>
-          <span>{name} {paise > 0 ? 'gets back' : 'owes'}</span>
-          <strong className={paise > 0 ? 'owed' : 'owes'}>{formatPaise(Math.abs(paise))}</strong>
-        </li>
-      ))}
-    </ul>
+    <Sheet title="Invite friends" onClose={onClose}>
+      <p>Anyone with this link can join {name}.</p>
+      <input value={link} readOnly aria-label="Invite link" onFocus={(e) => e.target.select()} />
+      {navigator.share && <button onClick={share}>Share link</button>}
+      <button className={navigator.share ? 'soft' : ''} onClick={copy}>{copied ? 'Copied' : 'Copy link'}</button>
+      <button className="quiet" onClick={onClose}>Close</button>
+    </Sheet>
   )
 }
