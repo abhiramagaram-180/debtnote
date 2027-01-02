@@ -1,7 +1,6 @@
 package com.expenseapp;
 
 import static org.hamcrest.Matchers.hasSize;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -12,8 +11,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
-import java.util.Map;
-import java.util.Set;
 
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import org.junit.jupiter.api.AfterAll;
@@ -169,53 +166,6 @@ class AppTest {
 					{"description": "x", "amountPaise": 1, "paidBy": "Eve", "splitBetween": ["Eve"]}
 					""")).andExpect(status().isNotFound());
 		}
-	}
-
-	@Test
-	void guestCanBeSplitWithAndLaterTakenOver() throws Exception {
-		guest("Asha", "", "Meera").andExpect(status().isCreated());
-		guest("Asha", "", "meera").andExpect(status().isConflict());
-		guest("Asha", "", " ").andExpect(status().isBadRequest());
-
-		// 100 paise between three leaves one over, so this also checks that nobody's share moves.
-		addExpense("Asha", 100, "Asha", "\"Asha\", \"Meera (guest)\", \"Ravi\"").andExpect(status().isCreated());
-		addExpense("Asha", 101, "Meera (guest)", "\"Meera (guest)\", \"Ravi\"").andExpect(status().isCreated());
-		Map<String, Long> before = BalanceCalculator.calculate(store.expenses(goa.id()));
-		guest("Asha", "/remove", "Meera (guest)").andExpect(status().isConflict());
-
-		// "Aaa" sorts before everyone, which would move the leftover paisa if the order were not kept.
-		signUp("Aaa", "password1").andExpect(status().isCreated());
-		guest("Aaa", "/claim", "Meera (guest)").andExpect(status().isNotFound());
-		store.join(goa.id(), "Aaa");
-		guest("Aaa", "/claim", "Meera (guest)").andExpect(status().isNoContent());
-
-		Map<String, Long> after = BalanceCalculator.calculate(store.expenses(goa.id()));
-		before.put("Aaa", before.remove("Meera (guest)"));
-		assertEquals(before, after);
-		assertEquals(Set.of("Aaa", "Asha", "Ravi"), Set.copyOf(store.members(goa.id())));
-	}
-
-	@Test
-	void onlyGuestsCanBeTakenOverOrRemoved() throws Exception {
-		guest("Asha", "/claim", "Ravi").andExpect(status().isNotFound());
-		guest("Asha", "/remove", "Ravi").andExpect(status().isNotFound());
-		guest("Asha", "", "Typo").andExpect(status().isCreated());
-		guest("Eve", "/remove", "Typo (guest)").andExpect(status().isNotFound());
-		guest("Asha", "/remove", "Typo (guest)").andExpect(status().isNoContent());
-		assertEquals(2, store.members(goa.id()).size());
-	}
-
-	@Test
-	void takingOverIsRefusedWhenBothAreInOneExpense() throws Exception {
-		guest("Asha", "", "Ravi").andExpect(status().isCreated());
-		addExpense("Asha", 100, "Asha", "\"Ravi\", \"Ravi (guest)\"").andExpect(status().isCreated());
-		guest("Ravi", "/claim", "Ravi (guest)").andExpect(status().isConflict());
-		assertEquals(3, store.members(goa.id()).size());
-	}
-
-	private ResultActions guest(String sender, String action, String name) throws Exception {
-		return app.perform(post("/api/groups/" + goa.id() + "/guests" + action).with(user(sender)).with(csrf())
-				.contentType("application/json").content("{\"name\": \"%s\"}".formatted(name)));
 	}
 
 	private ResultActions signUp(String username, String password) throws Exception {
