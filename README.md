@@ -1,6 +1,6 @@
 # Debtnote
 
-Expense splitting for groups of friends. Make a group, share its invite link, add expenses, and see who owes whom.
+Expense splitting for groups of friends. Make a group, share its invite link, add expenses, see who owes whom, and settle up with the fewest payments.
 
 Built with Java 25, Spring Boot, PostgreSQL, React and Docker.
 
@@ -16,3 +16,7 @@ You need Java 25, Node and a PostgreSQL database.
 2. Start the backend: `cd backend && ./mvnw spring-boot:run`
 3. In another terminal, start the page: `cd frontend && npm install && npm run dev`
 4. Open http://localhost:5173
+
+## Test it
+
+`cd backend && ./mvnw test`. The tests start their own temporary PostgreSQL.

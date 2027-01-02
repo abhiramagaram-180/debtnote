@@ -31,6 +31,7 @@ export default function GroupPage({ id, username }) {
 
           <h3>Balances</h3>
           <Balances balances={page.balances} />
+          <SettleUp groupId={id} payments={page.payments} onSaved={load} />
 
           <h3>Add an expense</h3>
           {/* The key starts a fresh form, with everyone ticked, when someone joins. */}
@@ -76,6 +77,46 @@ function InviteLink({ code }) {
         <button type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
       </span>
     </label>
+  )
+}
+
+// The fewest payments that settle the group. The app only records them, it never moves money.
+function SettleUp({ groupId, payments, onSaved }) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  // A payment is saved as an expense paid by one person and shared only by the other.
+  async function markPaid({ from, to, amountPaise }) {
+    if (!window.confirm(`Has ${from} paid ${to} ${formatPaise(amountPaise)}? This only records it.`)) return
+    setBusy(true)
+    try {
+      await api('POST', `/api/groups/${groupId}/expenses`, {
+        description: `${from} paid ${to} back`, amountPaise, paidBy: from, splitBetween: [to],
+      })
+      setError('')
+      await onSaved()
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (payments.length === 0) return null
+
+  return (
+    <>
+      <h3>Settle up</h3>
+      <ul>
+        {payments.map((payment) => (
+          <li key={`${payment.from} ${payment.to}`}>
+            <span>{payment.from} pays {payment.to} <strong>{formatPaise(payment.amountPaise)}</strong></span>
+            <button className="plain" disabled={busy} onClick={() => markPaid(payment)}>Mark as paid</button>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
   )
 }
 
