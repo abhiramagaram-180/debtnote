@@ -27,3 +27,5 @@ legend { padding: 0; margin-bottom: 6px; font-size: 14px; }
 .plain { padding: 8px; background: none; color: #17624a; text-decoration: underline; }
 .note { padding: 12px; border-radius: 6px; background: #e3efe9; }
 .note p { margin-top: 0; }
+.small { padding: 8px 16px 8px 0; font-size: 14px; }
+.editing form { flex: 1; min-width: 0; }

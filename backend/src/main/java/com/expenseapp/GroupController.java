@@ -7,9 +7,11 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -68,6 +70,30 @@ public class GroupController {
 	@ResponseStatus(HttpStatus.CREATED)
 	public void addExpense(@PathVariable long id, @RequestBody Expense expense, Principal user) {
 		findMine(id, user);
+		store.addExpense(id, checkExpense(id, expense));
+	}
+
+	// Anyone in the group can fix or delete any of its expenses.
+	@PutMapping("/api/groups/{id}/expenses/{expenseId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void editExpense(@PathVariable long id, @PathVariable long expenseId, @RequestBody Expense expense,
+			Principal user) {
+		findMine(id, user);
+		if (!store.updateExpense(id, expenseId, checkExpense(id, expense))) {
+			throw expenseGone();
+		}
+	}
+
+	@DeleteMapping("/api/groups/{id}/expenses/{expenseId}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deleteExpense(@PathVariable long id, @PathVariable long expenseId, Principal user) {
+		findMine(id, user);
+		if (!store.deleteExpense(id, expenseId)) {
+			throw expenseGone();
+		}
+	}
+
+	private Expense checkExpense(long groupId, Expense expense) {
 		String description = checkText(expense.description(), "description");
 
 		if (expense.amountPaise() <= 0 || expense.amountPaise() > MAX_PAISE) {
@@ -77,12 +103,12 @@ public class GroupController {
 			throw badRequest("Choose at least one person to split between.");
 		}
 
-		Set<String> members = new HashSet<>(store.members(id));
+		Set<String> members = new HashSet<>(store.members(groupId));
 		Set<String> people = new HashSet<>(expense.splitBetween());
 		if (!members.contains(expense.paidBy()) || !members.containsAll(people)) {
 			throw badRequest("Everyone in an expense must be in the group.");
 		}
-		store.addExpense(id, new Expense(description, expense.amountPaise(), expense.paidBy(), List.copyOf(people)));
+		return new Expense(null, description, expense.amountPaise(), expense.paidBy(), List.copyOf(people));
 	}
 
 	// Every group request goes through this, so people only reach groups they belong to.
@@ -96,6 +122,10 @@ public class GroupController {
 			throw badRequest("The " + what + " needs 1 to 100 characters.");
 		}
 		return text.strip();
+	}
+
+	private static ResponseStatusException expenseGone() {
+		return new ResponseStatusException(HttpStatus.NOT_FOUND, "This expense was already deleted.");
 	}
 
 	private static ResponseStatusException badRequest(String message) {

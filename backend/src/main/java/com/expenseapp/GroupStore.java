@@ -72,20 +72,56 @@ public class GroupStore {
 				""")
 				.params(groupId, expense.description(), expense.amountPaise(), expense.paidBy())
 				.query(Long.class).single();
-		for (String person : expense.splitBetween()) {
-			db.sql("insert into expense_people (expense_id, username) values (?, ?)").params(id, person).update();
+		addPeople(id, expense.splitBetween());
+	}
+
+	// Returns false if the group has no such expense.
+	@Transactional
+	public boolean updateExpense(long groupId, long expenseId, Expense expense) {
+		if (!lockExpense(groupId, expenseId)) {
+			return false;
+		}
+		db.sql("update expenses set description = ?, amount_paise = ?, paid_by = ? where id = ?")
+				.params(expense.description(), expense.amountPaise(), expense.paidBy(), expenseId).update();
+		db.sql("delete from expense_people where expense_id = ?").param(expenseId).update();
+		addPeople(expenseId, expense.splitBetween());
+		return true;
+	}
+
+	// Returns false if the group has no such expense.
+	@Transactional
+	public boolean deleteExpense(long groupId, long expenseId) {
+		if (!lockExpense(groupId, expenseId)) {
+			return false;
+		}
+		db.sql("delete from expense_people where expense_id = ?").param(expenseId).update();
+		db.sql("delete from expenses where id = ?").param(expenseId).update();
+		return true;
+	}
+
+	// "for update" makes anyone else changing this expense wait until we finish.
+	private boolean lockExpense(long groupId, long expenseId) {
+		return db.sql("select id from expenses where id = ? and group_id = ? for update")
+				.params(expenseId, groupId).query(Long.class).optional().isPresent();
+	}
+
+	private void addPeople(long expenseId, List<String> people) {
+		for (String person : people) {
+			db.sql("insert into expense_people (expense_id, username) values (?, ?)")
+					.params(expenseId, person).update();
 		}
 	}
 
 	public List<Expense> expenses(long groupId) {
 		return db.sql("""
-				select e.description, e.amount_paise, e.paid_by, array_agg(p.username order by p.username) as people
+				select e.id, e.description, e.amount_paise, e.paid_by, array_agg(p.username order by p.username) as people
 				from expenses e join expense_people p on p.expense_id = e.id
 				where e.group_id = ?
 				group by e.id order by e.id desc
 				""").param(groupId)
-				.query((row, number) -> new Expense(row.getString("description"), row.getLong("amount_paise"),
-						row.getString("paid_by"), List.of((String[]) row.getArray("people").getArray())))
+				.query((row, number) -> new Expense(row.getLong("id"), row.getString("description"),
+						row.getLong("amount_paise"), row.getString("paid_by"),
+						 List.of((String[]) row.getArray("people").getArray())))
 				.list();
 	}
 

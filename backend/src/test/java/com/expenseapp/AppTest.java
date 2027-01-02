@@ -3,8 +3,10 @@ package com.expenseapp;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -127,6 +129,43 @@ class AppTest {
 		addExpense("Asha", 100, "Asha", "").andExpect(status().isBadRequest());
 		addExpense("Asha", 100, "Eve", "\"Asha\"").andExpect(status().isBadRequest());
 		addExpense("Asha", 100, "Asha", "\"Eve\"").andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void expensesCanBeFixedAndDeleted() throws Exception {
+		addExpense("Asha", 100, "Asha", "\"Asha\", \"Ravi\"").andExpect(status().isCreated());
+		String url = "/api/groups/" + goa.id() + "/expenses/" + store.expenses(goa.id()).getFirst().id();
+		String fixed = """
+				{"description": "Lunch", "amountPaise": 900, "paidBy": "Ravi", "splitBetween": ["Asha"]}
+				""";
+
+		app.perform(put(url).with(user("Ravi")).with(csrf()).contentType("application/json").content(fixed))
+				.andExpect(status().isNoContent());
+		app.perform(get("/api/groups/" + goa.id()).with(user("Asha")))
+				.andExpect(jsonPath("$.expenses", hasSize(1)))
+				.andExpect(jsonPath("$.expenses[0].description").value("Lunch"))
+				.andExpect(jsonPath("$.balances.Asha").value(-900))
+				.andExpect(jsonPath("$.balances.Ravi").value(900));
+		app.perform(put(url).with(user("Ravi")).with(csrf()).contentType("application/json")
+				.content(fixed.replace("900", "0"))).andExpect(status().isBadRequest());
+
+		app.perform(delete(url).with(user("Asha")).with(csrf())).andExpect(status().isNoContent());
+		app.perform(delete(url).with(user("Asha")).with(csrf())).andExpect(status().isNotFound());
+		app.perform(get("/api/groups/" + goa.id()).with(user("Asha"))).andExpect(jsonPath("$.expenses", hasSize(0)));
+	}
+
+	@Test
+	void outsidersCannotChangeExpensesThroughTheirOwnGroup() throws Exception {
+		addExpense("Asha", 100, "Asha", "\"Asha\"").andExpect(status().isCreated());
+		long expenseId = store.expenses(goa.id()).getFirst().id();
+		long evesGroup = store.create("Eve's group", "Eve").id();
+		for (long groupId : new long[] { goa.id(), evesGroup }) {
+			String url = "/api/groups/" + groupId + "/expenses/" + expenseId;
+			app.perform(delete(url).with(user("Eve")).with(csrf())).andExpect(status().isNotFound());
+			app.perform(put(url).with(user("Eve")).with(csrf()).contentType("application/json").content("""
+					{"description": "x", "amountPaise": 1, "paidBy": "Eve", "splitBetween": ["Eve"]}
+					""")).andExpect(status().isNotFound());
+		}
 	}
 
 	private ResultActions signUp(String username, String password) throws Exception {

@@ -15,3 +15,8 @@ export function formatPaise(paise) {
   const rupees = Math.floor(paise / 100).toLocaleString('en-IN')
   return `₹${rupees}.${String(paise % 100).padStart(2, '0')}`
 }
+
+// 9950 -> "99.50", for putting a saved amount back in the form.
+export function paiseToRupees(paise) {
+  return `${Math.floor(paise / 100)}.${String(paise % 100).padStart(2, '0')}`
+}

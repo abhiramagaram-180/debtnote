@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api.js'
-import { formatPaise, rupeesToPaise } from './money.js'
+import { formatPaise, paiseToRupees, rupeesToPaise } from './money.js'
 
 export default function GroupPage({ id, username }) {
   const [page, setPage] = useState(null)
@@ -40,19 +40,55 @@ export default function GroupPage({ id, username }) {
           <h3>Expenses</h3>
           {page.expenses.length === 0 && <p>No expenses yet.</p>}
           <ul>
-            {page.expenses.map((expense, index) => (
-              <li key={index}>
-                <span>
-                  {expense.description}
-                  <small>{expense.paidBy} paid, split between {expense.splitBetween.join(', ')}</small>
-                </span>
-                <strong>{formatPaise(expense.amountPaise)}</strong>
-              </li>
+            {page.expenses.map((expense) => (
+              <ExpenseRow key={expense.id} groupId={id} expense={expense} members={page.members} onSaved={load} />
             ))}
           </ul>
         </>
       )}
     </>
+  )
+}
+
+// One expense in the list. "Edit" swaps it for the form.
+function ExpenseRow({ groupId, expense, members, onSaved }) {
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    if (!window.confirm(`Delete "${expense.description}"? This cannot be undone.`)) return
+    try {
+      await api('DELETE', `/api/groups/${groupId}/expenses/${expense.id}`)
+      await onSaved()
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }
+
+  async function saved() {
+    setEditing(false)
+    await onSaved()
+  }
+
+  if (editing) {
+    return (
+      <li className="editing">
+        <ExpenseForm groupId={groupId} members={members} expense={expense} onSaved={saved} onCancel={() => setEditing(false)} />
+      </li>
+    )
+  }
+
+  return (
+    <li>
+      <span>
+        {expense.description}
+        <small>{expense.paidBy} paid, split between {expense.splitBetween.join(', ')}</small>
+        <button className="plain small" onClick={() => setEditing(true)}>Edit</button>
+        <button className="plain small" onClick={remove}>Delete</button>
+        {error && <small className="error" role="alert">{error}</small>}
+      </span>
+      <strong>{formatPaise(expense.amountPaise)}</strong>
+    </li>
   )
 }
 
@@ -120,11 +156,12 @@ function SettleUp({ groupId, payments, onSaved }) {
   )
 }
 
-function ExpenseForm({ groupId, members, username, onSaved }) {
-  const [description, setDescription] = useState('')
-  const [amount, setAmount] = useState('')
-  const [paidBy, setPaidBy] = useState(username)
-  const [splitBetween, setSplitBetween] = useState(members)
+// Adds a new expense, or changes the one it is given.
+function ExpenseForm({ groupId, members, username, expense, onSaved, onCancel }) {
+  const [description, setDescription] = useState(expense?.description ?? '')
+  const [amount, setAmount] = useState(expense ? paiseToRupees(expense.amountPaise) : '')
+  const [paidBy, setPaidBy] = useState(expense?.paidBy ?? username)
+  const [splitBetween, setSplitBetween] = useState(expense?.splitBetween ?? members)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -141,9 +178,14 @@ function ExpenseForm({ groupId, members, username, onSaved }) {
     }
     setBusy(true)
     try {
-      await api('POST', `/api/groups/${groupId}/expenses`, { description, amountPaise, paidBy, splitBetween })
-      setDescription('')
-      setAmount('')
+      const body = { description, amountPaise, paidBy, splitBetween }
+      if (expense) {
+        await api('PUT', `/api/groups/${groupId}/expenses/${expense.id}`, body)
+      } else {
+        await api('POST', `/api/groups/${groupId}/expenses`, body)
+        setDescription('')
+        setAmount('')
+      }
       setError('')
       await onSaved()
     } catch (problem) {
@@ -179,7 +221,8 @@ function ExpenseForm({ groupId, members, username, onSaved }) {
         ))}
       </fieldset>
       {error && <p className="error" role="alert">{error}</p>}
-      <button disabled={busy}>Add expense</button>
+      <button disabled={busy}>{expense ? 'Save changes' : 'Add expense'}</button>
+      {expense && <button type="button" className="plain" onClick={onCancel}>Cancel</button>}
     </form>
   )
 }
